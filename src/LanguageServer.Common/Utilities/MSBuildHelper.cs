@@ -108,12 +108,10 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 WorkingDirectory = baseDirectory,
             });
 
-            VisualStudioInstance latestInstance = allInstances
-                .OrderByDescending(instance => instance.Version)
-                .FirstOrDefault(instance =>
-                    // We need a version of MSBuild for the currently-supported SDK
-                    instance.Version == targetSdkVersion
-                );
+            VisualStudioInstance latestInstance = allInstances.FirstOrDefault(instance =>
+                // We need a version of MSBuild for the currently-supported SDK
+                instance.Version == targetSdkVersion
+            );
 
             if (latestInstance == null)
             {
