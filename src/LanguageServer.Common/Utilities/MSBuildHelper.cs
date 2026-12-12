@@ -100,7 +100,13 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 build: targetSdkSemanticVersion.Patch
             );
 
-            var allInstances = MSBuildLocator.QueryVisualStudioInstances();
+            var allInstances = MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                AllowAllDotnetLocations = true,
+                AllowAllRuntimeVersions = true,
+                DiscoveryTypes = DiscoveryType.DotNetSdk,
+                WorkingDirectory = baseDirectory,
+            });
 
             VisualStudioInstance latestInstance = allInstances
                 .OrderByDescending(instance => instance.Version)
@@ -137,7 +143,12 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
         {
             logger ??= Log.Logger;
 
-            VisualStudioInstance[] allInstances = MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions {  AllowAllDotnetLocations = true, AllowAllRuntimeVersions = true, DiscoveryTypes = DiscoveryType.DotNetSdk }).ToArray();
+            IEnumerable<VisualStudioInstance> allInstances = MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                AllowAllDotnetLocations = true,
+                AllowAllRuntimeVersions = true,
+                DiscoveryTypes = DiscoveryType.DotNetSdk
+            });
 
             VisualStudioInstance firstCompatibleInstance = allInstances
                 .OrderBy(instance => instance.Version)
