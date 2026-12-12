@@ -736,7 +736,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
 
             var actualSdkVersion = Version.Parse(dotnetInfo.SdkVersion);
 
-            MSBuildEngineInstance compatibleMSBuild = MSBuildHelper.FindEngineForTargetFrameworkVersion(actualSdkVersion, logger: Log);
+            MSBuildEngineInstance compatibleMSBuild = MSBuildHelper.FindEngineForSdkVersion(actualSdkVersion, logger: Log);
             Assert.NotNull(compatibleMSBuild);
 
             return compatibleMSBuild;
