@@ -686,22 +686,22 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
         /// <summary>
         ///     Error messages logged by the language server (if any).
         /// </summary>
-        public IEnumerable<LogMessage> LoggedErrors => _loggedMessages.Where(loggedMessage => loggedMessage.Type == MessageType.Error);
+        public IEnumerable<LogMessage> LoggedErrors => _loggedMessages.Where(loggedMessage => loggedMessage.MessageType == MessageType.Error);
 
         /// <summary>
         ///     Warning messages logged by the language server (if any).
         /// </summary>
-        public IEnumerable<LogMessage> LoggedWarnings => _loggedMessages.Where(loggedMessage => loggedMessage.Type == MessageType.Warning);
+        public IEnumerable<LogMessage> LoggedWarnings => _loggedMessages.Where(loggedMessage => loggedMessage.MessageType == MessageType.Warning);
 
         /// <summary>
         ///     Warning messages logged by the language server (if any).
         /// </summary>
-        public IEnumerable<LogMessage> LoggedWarningsAndErrors => _loggedMessages.Where(loggedMessage => loggedMessage.Type == MessageType.Warning || loggedMessage.Type == MessageType.Error);
+        public IEnumerable<LogMessage> LoggedWarningsAndErrors => _loggedMessages.Where(loggedMessage => loggedMessage.MessageType == MessageType.Warning || loggedMessage.MessageType == MessageType.Error);
 
         /// <summary>
         ///     Event raised when a message is logged by the language server (via a "window/logMessage" notifications).
         /// </summary>
-        public event Action<LanguageServerFixture, LogMessage>? MessageLogged;
+        public event EventHandler<LogMessageEventArgs>? MessageLogged;
 
         /// <summary>
         ///     Reset the <see cref="LogCollector"/>, clearing all logged messages.
@@ -741,7 +741,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
             _loggedMessages.Enqueue(logMessage);
 
             if (MessageLogged != null)
-                MessageLogged(LanguageServerFixture, logMessage);
+                MessageLogged(LanguageServerFixture, new LogMessageEventArgs(logMessage));
         }
 
         /// <summary>
@@ -797,7 +797,51 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
     /// <param name="Message">
     ///     The logged message.
     /// </param>
-    public record class LogMessage(MessageType Type, string Message)
+    public sealed class LogMessageEventArgs
+        : EventArgs
+    {
+        readonly LogMessage _logMessage;
+
+        /// <summary>
+        ///     Create new <see cref="LogMessageEventArgs"/>.
+        /// </summary>
+        /// <param name="logMessage">
+        ///     A <see cref="LogMessage"/> representing the logged message.
+        /// </param>
+        public LogMessageEventArgs(LogMessage logMessage)
+        {
+            if (logMessage == null)
+                throw new ArgumentNullException(nameof(logMessage));
+
+            _logMessage = logMessage;
+        }
+
+        /// <summary>
+        ///     A <see cref="LogMessage"/> representing the logged message.
+        /// </summary>
+        public LogMessage LogMessage => _logMessage;
+
+        /// <summary>
+        ///     The type of message logged.
+        /// </summary>
+        public MessageType MessageType => _logMessage.MessageType;
+
+        /// <summary>
+        ///     The logged message.
+        /// </summary>
+        public string Message => _logMessage.Message;
+    };
+
+    /// <summary>
+    ///     A message logged from a language server (to an LSP client, via a "window/logMessage" notification).
+    /// </summary>
+    /// <param name="MessageType">
+    ///     The type of message logged.
+    /// </param>
+    /// <param name="Message">
+    ///     The logged message.
+    /// </param>
+    public record class LogMessage(MessageType MessageType, string Message)
     {
         /// <summary>
         ///     Convert the <see cref="LogMessage"/> to its LSP equivalent (<see cref="LogMessageParams"/>).
@@ -809,7 +853,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
         {
             return new LogMessageParams
             {
-                Type = Type,
+                Type = MessageType,
                 Message = Message,
             };
         }
@@ -828,7 +872,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
             if (logMessageParams == null)
                 throw new ArgumentNullException(nameof(logMessageParams));
 
-            return new LogMessage(Type: logMessageParams.Type, Message: logMessageParams.Message);
+            return new LogMessage(MessageType: logMessageParams.Type, Message: logMessageParams.Message);
         }
 
         /// <summary>
