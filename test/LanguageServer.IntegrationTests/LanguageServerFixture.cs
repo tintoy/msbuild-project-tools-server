@@ -757,7 +757,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
             var loggedErrors = LoggedErrors.ToList();
             if (loggedErrors.Count > 0)
             {
-                foreach (LogMessageParams loggedError in loggedErrors)
+                foreach (LogMessage loggedError in loggedErrors)
                     logger.Error("Unexpected error logged by language server (via window/logMessage): {ErrorMessage:l}", loggedError.Message);
 
                 Assert.Fail(
@@ -780,7 +780,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
             var loggedErrors = LoggedErrors.ToList();
             if (loggedErrors.Count > 0)
             {
-                foreach (LogMessageParams loggedError in loggedErrors)
+                foreach (LogMessage loggedError in loggedErrors)
                     logger?.Error("Expected error logged by language server (via window/logMessage): {ErrorMessage:l}", loggedError.Message);
             }
             else
