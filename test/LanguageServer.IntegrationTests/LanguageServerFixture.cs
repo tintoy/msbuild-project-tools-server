@@ -245,7 +245,7 @@ namespace MSBuildProjectTools.LanguageServer.IntegrationTests
                     if (state == null)
                         throw new ArgumentNullException(nameof(state));
 
-                    (LanguageServerFixture? _this, LanguageClientOptions? _options) = ((LanguageServerFixture, LanguageClientOptions))state;
+                    var (_this, _options) = ((LanguageServerFixture, LanguageClientOptions))state;
                     // As long as the bug in OmniSharp libs exists, 
                     // we need to cancel request from ResponseRouter manually
                     var client = _this._client;
