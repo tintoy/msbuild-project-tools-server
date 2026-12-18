@@ -100,14 +100,18 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 build: targetSdkSemanticVersion.Patch
             );
 
-            var allInstances = MSBuildLocator.QueryVisualStudioInstances();
+            var allInstances = MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                AllowAllDotnetLocations = true,
+                AllowAllRuntimeVersions = true,
+                DiscoveryTypes = DiscoveryType.DotNetSdk,
+                WorkingDirectory = baseDirectory,
+            });
 
-            VisualStudioInstance latestInstance = allInstances
-                .OrderByDescending(instance => instance.Version)
-                .FirstOrDefault(instance =>
-                    // We need a version of MSBuild for the currently-supported SDK
-                    instance.Version == targetSdkVersion
-                );
+            VisualStudioInstance latestInstance = allInstances.FirstOrDefault(instance =>
+                // We need a version of MSBuild for the currently-supported SDK
+                instance.Version == targetSdkVersion
+            );
 
             if (latestInstance == null)
             {
@@ -122,10 +126,10 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
         }
 
         /// <summary>
-        ///     Find the earliest version of the MSBuild engine compatible with the specified target-framework version.
+        ///     Find the earliest version of the MSBuild engine compatible with the specified .NET SDK version.
         /// </summary>
-        /// <param name="targetFrameworkVersion">
-        ///     The target framework version to match.
+        /// <param name="sdkVersion">
+        ///     The .NET SDK version to match.
         /// </param>
         /// <param name="logger">
         ///     An optional <see cref="ILogger"/> to use for diagnostic purposes (if not specified, the static <see cref="Log.Logger"/> will be used).
@@ -133,23 +137,28 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
         /// <returns>
         ///     A <see cref="MSBuildEngineInstance"/> representing the discovered version of the MSBuild engine, or <c>null</c> if no compatible version was found.
         /// </returns>
-        public static MSBuildEngineInstance FindEngineForTargetFrameworkVersion(Version targetFrameworkVersion, ILogger logger = null)
+        public static MSBuildEngineInstance FindEngineForSdkVersion(Version sdkVersion, ILogger logger = null)
         {
             logger ??= Log.Logger;
 
-            VisualStudioInstance[] allInstances = MSBuildLocator.QueryVisualStudioInstances().ToArray();
+            IEnumerable<VisualStudioInstance> allInstances = MSBuildLocator.QueryVisualStudioInstances(new VisualStudioInstanceQueryOptions
+            {
+                AllowAllDotnetLocations = true,
+                AllowAllRuntimeVersions = true,
+                DiscoveryTypes = DiscoveryType.DotNetSdk
+            });
 
             VisualStudioInstance firstCompatibleInstance = allInstances
                 .OrderBy(instance => instance.Version)
                 .FirstOrDefault(instance =>
-                    instance.Version.Major == targetFrameworkVersion.Major
+                    instance.Version.Major == sdkVersion.Major
                     &&
-                    instance.Version.Minor == targetFrameworkVersion.Minor
+                    instance.Version.Minor == sdkVersion.Minor
                     &&
                     (
-                        targetFrameworkVersion.Build == -1 // Only match if specified.
+                        sdkVersion.Build == -1 // Only match if specified.
                         ||
-                        instance.Version.Build == targetFrameworkVersion.Build
+                        instance.Version.Build == sdkVersion.Build
                     )
                 );
 
@@ -158,7 +167,7 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 string foundVersions = string.Join(", ", allInstances.Select(instance => instance.Version));
 
                 logger.Error("Cannot locate MSBuild engine for .NET SDK v{TargetSdkVersion}. This probably means that MSBuild Project Tools cannot find the MSBuild for the current project instance. It did find the following version(s), though: [{FoundVersions}].",
-                    targetFrameworkVersion,
+                    sdkVersion,
                     foundVersions
                 );
 

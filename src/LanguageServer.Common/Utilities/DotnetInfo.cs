@@ -15,6 +15,11 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
     /// </summary>
     public partial class DotnetInfo
     {
+        /// <summary>
+        ///     A bitmask used to convert a Unix-style process exit code value into a Windows-style HRESULT (with the severity and error-code/subsystem bits correctly set).
+        /// </summary>
+        public const int UnixExitCodeToHResultMask = unchecked((int)0x80008000);
+
         [GeneratedRegex(@"(?<SdkVersion>.*) \[(?<SdkBaseDirectory>.*)\]")]
         private static partial Regex SdkInfoParser();
 
@@ -84,14 +89,24 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 (dotNetExitCode, dotnetOutput) = InvokeDotNetHost("--version", baseDirectory, logger, enableHostTracing: enableDotnetHostDiagnostics);
                 using (dotnetOutput)
                 {
-                    if (dotNetExitCode == DotNetHostExitCode.LibHostSdkFindFailure)
+                    switch (dotNetExitCode)
                     {
-                        logger.Error("Cannot resolve the target .NET SDK tooling or runtime for directory {BaseDirectory}. Please verify that the SDK version referenced in global.json (or a compatible runtime that matches the configured roll-forward policy) is correctly installed. Visit https://learn.microsoft.com/en-us/dotnet/core/tools/global-json#rollforward for more information.", baseDirectory);
+                        case DotNetHostExitCode.Success:
+                        {
+                            break;
+                        }
+                        case DotNetHostExitCode.LibHostSdkFindFailure:
+                        case DotNetHostExitCode.SdkResolverResolveFailure:
+                        {
+                            logger.Error("Cannot resolve the target .NET SDK tooling or runtime for directory {BaseDirectory}. Please verify that the SDK version referenced in global.json (or a compatible runtime that matches the configured roll-forward policy) is correctly installed. Visit https://learn.microsoft.com/en-us/dotnet/core/tools/global-json#rollforward for more information.", baseDirectory);
 
-                        throw new DotnetDiscoveryException($"Cannot resolve the target .NET SDK tooling or runtime for directory '{baseDirectory}'. Please verify that the SDK version referenced in global.json (or a compatible runtime that matches the configured roll-forward policy) is correctly installed. Visit https://learn.microsoft.com/en-us/dotnet/core/tools/global-json#rollforward for more information.");
+                            throw new DotnetDiscoveryException($"Cannot resolve the target .NET SDK tooling or runtime for directory '{baseDirectory}'. Please verify that the SDK version referenced in global.json (or a compatible runtime that matches the configured roll-forward policy) is correctly installed. Visit https://learn.microsoft.com/en-us/dotnet/core/tools/global-json#rollforward for more information.", dotNetExitCode);
+                        }
+                        default:
+                        {
+                            throw new DotnetDiscoveryException($"Failed to determine current .NET version for directory '{baseDirectory}' (the dotnet host process returned exit code {dotNetExitCode}).", dotNetExitCode);
+                        }
                     }
-                    else if (dotNetExitCode != DotNetHostExitCode.Success)
-                        throw new DotnetDiscoveryException($"Failed to determine current .NET version for directory '{baseDirectory}' ({dotNetExitCode}).");
 
                     sdkVersion = ParseDotNetVersionOutput(dotnetOutput);
 
@@ -104,7 +119,7 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 using (dotnetOutput)
                 {
                     if (dotNetExitCode != DotNetHostExitCode.Success)
-                        throw new DotnetDiscoveryException($"Failed to discover available .NET SDKs for directory '{baseDirectory}' ({dotNetExitCode}) .");
+                        throw new DotnetDiscoveryException($"Failed to discover available .NET SDKs for directory '{baseDirectory}' ({dotNetExitCode}) .", dotNetExitCode);
 
                     List<DotnetSdkInfo> discoveredSdks = ParseDotNetListSdksOutput(dotnetOutput);
 
@@ -121,7 +136,7 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 using (dotnetOutput)
                 {
                     if (dotNetExitCode != DotNetHostExitCode.Success)
-                        throw new DotnetDiscoveryException($"Failed to discover available .NET runtimes for directory '{baseDirectory}' ({dotNetExitCode}) .");
+                        throw new DotnetDiscoveryException($"Failed to discover available .NET runtimes for directory '{baseDirectory}' ({dotNetExitCode}) .", dotNetExitCode);
 
                     List<DotnetRuntimeInfo> discoveredRuntimes = ParseDotNetListRuntimesOutput(dotnetOutput);
 
@@ -335,7 +350,7 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 logger.Debug("Waiting for redirected STDOUT/STDERR streams to complete for process {TargetProcessId}...", dotnetHostProcess.Id);
                 dotnetHostProcess.WaitForExit();
 
-                var hostExitCode = (DotNetHostExitCode)dotnetHostProcess.ExitCode;
+                DotNetHostExitCode hostExitCode = ToDotNetHostExitCode(dotnetHostProcess.ExitCode);
 
                 if (hostExitCode.IsWellKnownExitCode())
                     logger.Debug("{Command} terminated with exit code 0x{ExitCode:x} ({ExitCodeName}).", command, (int)hostExitCode, hostExitCode);
@@ -372,6 +387,28 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
                 );
             }
         }
+
+        /// <summary>
+        ///     Convert a process exit code into a <see cref="DotNetHostExitCode"/> value (converting 8-bit Unix process exit codes, if necessary, to their 32-bit HRESULT equivalents).
+        /// </summary>
+        /// <param name="rawExitCode">
+        ///     The original process exit code, as returned by <see cref="Process.ExitCode"/>.
+        /// </param>
+        /// <returns>
+        ///     The converted <see cref="DotNetHostExitCode"/> value.
+        /// </returns>
+        static DotNetHostExitCode ToDotNetHostExitCode(int rawExitCode)
+        {
+            // Cross-platform compatiblity: windows exit codes are 32-bit, but on unix, they are only 8-bit.
+            if (Environment.OSVersion.Platform == PlatformID.Unix)
+            {
+                // We artificially set the HRESULT severity/subsystem bits on unix error codes greater than 128 (since we know that the host will always return a truncated HRESULT in that scenario, on non-windows systems).
+                if (rawExitCode > 128)
+                    rawExitCode |= UnixExitCodeToHResultMask;
+            }
+
+            return (DotNetHostExitCode)rawExitCode;
+        }
     }
 
     /// <summary>
@@ -405,11 +442,30 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
         {
         }
 
+        /// <inheritdoc cref="Exception(string)" />
+        public DotnetDiscoveryException(string message, DotNetHostExitCode dotNetHostExitCode)
+            : base(message)
+        {
+            DotNetHostExitCode = dotNetHostExitCode;
+        }
+
         /// <inheritdoc cref="Exception(string, Exception)" />
         public DotnetDiscoveryException(string message, Exception innerException)
             : base(message, innerException)
         {
         }
+
+        /// <inheritdoc cref="Exception(string, Exception)" />
+        public DotnetDiscoveryException(string message, DotNetHostExitCode dotNetHostExitCode, Exception innerException)
+            : base(message, innerException)
+        {
+            DotNetHostExitCode = dotNetHostExitCode;
+        }
+
+        /// <summary>
+        ///     The exit code from the dotnet host.
+        /// </summary>
+        public DotNetHostExitCode? DotNetHostExitCode { get; }
     }
 
     /// <summary>
@@ -473,9 +529,10 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
     /// <remarks>
     ///     Derived from <seealso href="https://github.com/dotnet/runtime/blob/d123560a23078989f9563b83fa49a24802e88378/docs/design/features/host-error-codes.md"/>.
     ///     
-    ///     Note that these exit codes are basically HRESULTs.
+    ///     Note that, because these exit codes are basically HRESULTs, on non-Windows platforms (where process exit codes are a single byte, unlike Windows exit codes, which are 32-bit) we have to convert any 8-bit exit codes greater than 128 into their 32-bit HRESULT equivalents.
     /// </remarks>
     public enum DotNetHostExitCode
+        : int
     {
         /// <summary>
         ///     Operation was successful.
@@ -669,6 +726,9 @@ namespace MSBuildProjectTools.LanguageServer.Utilities
         /// <returns>
         ///     <c>true</c>, if the exit code represents success; otherwise, <c>false</c>.
         /// </returns>
-        public static bool IsSuccess(this DotNetHostExitCode hostExitCode) => hostExitCode >= DotNetHostExitCode.Success;
+        /// <remarks>
+        ///     .NET host exit codes greater than 128 represent errors returned by the host APIs (see <see href="https://github.com/dotnet/runtime/blob/main/docs/design/features/host-error-codes.md"/> for details).
+        /// </remarks>
+        public static bool IsSuccess(this DotNetHostExitCode hostExitCode) => (byte)hostExitCode <= 128;
     }
 }
